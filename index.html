@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="pl" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Planer Nawyków</title>
+
+    <!-- Tagi meta dla iOS (PWA / Dodaj do ekranu początkowego) -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Nawyki">
+    <meta name="theme-color" content="#0b0d10">
+
+    <!-- Czcionka Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    },
+                    colors: {
+                        oled: {
+                            bg: '#0b0d10',
+                            card: '#161a22',
+                            border: '#232936',
+                            accent: '#22c55e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        html, body {
+            background-color: #0b0d10;
+            color: #f4f4f5;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+
+        /* Ukrycie paska przewijania dla czystego wyglądu aplikacji mobilnej */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        /* Poziome kółeczka dni ze scroll-snap */
+        .day-strip {
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+        }
+        .day-pill {
+            scroll-snap-align: center;
+        }
+
+        /* Animacja odhaczania checkboxa */
+        .habit-check-btn {
+            transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, border-color 0.2s ease;
+        }
+        .habit-check-btn:active {
+            transform: scale(0.96);
+        }
+        .check-svg path {
+            stroke-dasharray: 24;
+            stroke-dashoffset: 24;
+            transition: stroke-dashoffset 0.22s ease-out;
+        }
+        .is-done .check-svg path {
+            stroke-dashoffset: 0;
+        }
+
+        /* Efekt szkła dla górnego i dolnego paska */
+        .glass-bar {
+            background: rgba(11, 13, 16, 0.88);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+        }
+
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-up {
+            animation: fadeUp 0.2s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col selection:bg-emerald-500/30">
+
+    <!-- Górny pasek nagłówka -->
+    <header class="glass-bar sticky top-0 z-30 border-b border-oled-border px-4 py-3">
+        <div class="max-w-lg mx-auto flex items-center justify-between gap-2">
+            <div>
+                <h1 id="header-title" class="text-lg font-bold tracking-tight text-white">Plan</h1>
+                <p id="header-subtitle" class="text-xs text-zinc-400">Grudzień 2026</p>
+            </div>
+
+            <!-- Szybkie akcje dla widoku Plan (przełączanie tygodnia + Dziś) -->
+            <div id="plan-header-actions" class="flex items-center gap-1.5">
+                <button onclick="shiftWeek(-1)" aria-label="Poprzedni tydzień" class="w-8 h-8 rounded-xl bg-oled-card border border-oled-border text-zinc-300 flex items-center justify-center active:scale-95 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+                </button>
+                <button onclick="goToToday()" class="px-3 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-semibold active:scale-95 transition-transform">
+                    Dziś
+                </button>
+                <button onclick="shiftWeek(1)" aria-label="Następny tydzień" class="w-8 h-8 rounded-xl bg-oled-card border border-oled-border text-zinc-300 flex items-center justify-center active:scale-95 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                </button>
+            </div>
+
+            <!-- Przycisk dodawania dla widoku Nawyków -->
+            <div id="habits-header-actions" class="hidden">
+                <button onclick="openHabitModal()" class="px-3.5 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-semibold text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 active:scale-95 transition-transform">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/></svg>
+                    Nowy nawyk
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Główna zawartość -->
+    <main class="flex-1 w-full max-w-lg mx-auto px-4 pt-3 pb-28">
+
+        <!-- WIDOK 1: PLAN (Poziome kółeczka dni + nawyki dla wybranego dnia) -->
+        <section id="view-plan" class="space-y-4">
+            <!-- Poziomo przewijany pasek kółeczek -->
+            <div id="day-strip" class="day-strip no-scrollbar flex items-center gap-2.5 overflow-x-auto py-2 px-1 -mx-1">
+                <!-- Generowane przez JS -->
+            </div>
+
+            <!-- Karta wybranego dnia z paskiem postępu i listą nawyków -->
+            <div id="selected-day-panel" class="space-y-3 animate-fade-up">
+                <!-- Generowane przez JS -->
+            </div>
+        </section>
+
+        <!-- WIDOK 2: NAWYKI -->
+        <section id="view-habits" class="hidden space-y-5">
+            <div id="habits-list" class="space-y-3"></div>
+
+            <!-- Kopia zapasowa JSON -->
+            <div class="bg-oled-card border border-oled-border rounded-2xl p-4 space-y-3">
+                <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                    <svg class="w-4 h-4 text-zinc-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20.25 6.375c0 2.278-3.694 4.125-8.25 4.125S3.75 8.653 3.75 6.375m16.5 0c0-2.278-3.694-4.125-8.25-4.125S3.75 4.097 3.75 6.375m16.5 0v11.25c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125V6.375m16.5 0v3.75m-16.5-3.75v3.75m16.5 0v3.75C20.25 16.153 16.556 18 12 18s-8.25-1.847-8.25-4.125v-3.75m16.5 0c0 2.278-3.694 4.125-8.25 4.125s-8.25-1.847-8.25-4.125"/></svg>
+                    Kopia zapasowa danych
+                </h2>
+                <p class="text-xs text-zinc-400 leading-relaxed">
+                    Dane zapisują się lokalnie w pamięci telefonu. Możesz pobrać kopię JSON lub przywrócić ją na innym urządzeniu.
+                </p>
+                <div class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button onclick="exportData()" class="px-3 py-2.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-100 text-xs font-semibold flex items-center justify-center gap-2 transition-colors active:scale-95">
+                        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>
+                        Eksportuj JSON
+                    </button>
+                    <label class="px-3 py-2.5 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-100 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-95">
+                        <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/></svg>
+                        Importuj JSON
+                        <input type="file" accept=".json,application/json" class="hidden" onchange="importData(event)">
+                    </label>
+                </div>
+            </div>
+        </section>
+
+        <!-- WIDOK 3: STATYSTYKI -->
+        <section id="view-stats" class="hidden space-y-4">
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-oled-card border border-oled-border rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Średnia (14 dni)</span>
+                    <div id="stat-avg-rate" class="text-2xl font-bold text-white mt-1">0%</div>
+                </div>
+                <div class="bg-oled-card border border-oled-border rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Najlepsza seria</span>
+                    <div id="stat-best-streak" class="text-2xl font-bold text-emerald-400 mt-1">0 dni</div>
+                </div>
+                <div class="bg-oled-card border border-oled-border rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Zrobione (14 dni)</span>
+                    <div id="stat-done-count" class="text-2xl font-bold text-emerald-400 mt-1">0</div>
+                </div>
+                <div class="bg-oled-card border border-oled-border rounded-2xl p-4">
+                    <span class="text-xs text-zinc-400 font-medium">Niezrobione</span>
+                    <div id="stat-missed-count" class="text-2xl font-bold text-amber-400 mt-1">0</div>
+                </div>
+            </div>
+
+            <div class="bg-oled-card border border-oled-border rounded-2xl p-4">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-white">Realizacja (ostatnie 14 dni)</h2>
+                    <span class="text-[11px] text-zinc-400">% wykonania</span>
+                </div>
+                <div id="stats-chart-container" class="w-full h-48"></div>
+            </div>
+
+            <div class="bg-oled-card border border-oled-border rounded-2xl p-4 space-y-3">
+                <h2 class="text-sm font-semibold text-white">Skuteczność nawyków</h2>
+                <div id="stats-habits-breakdown" class="space-y-3"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Dolna nawigacja (3 zakładki) -->
+    <nav class="glass-bar fixed bottom-0 inset-x-0 z-30 border-t border-oled-border pb-[env(safe-area-inset-bottom)]">
+        <div class="max-w-lg mx-auto grid grid-cols-3 h-16">
+            <button onclick="switchTab('plan')" id="tab-plan" class="flex flex-col items-center justify-center gap-1 text-emerald-400 transition-colors">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5"/></svg>
+                <span class="text-[11px] font-medium">Plan</span>
+            </button>
+            <button onclick="switchTab('habits')" id="tab-habits" class="flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-zinc-200 transition-colors">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>
+                <span class="text-[11px] font-medium">Nawyki</span>
+            </button>
+            <button onclick="switchTab('stats')" id="tab-stats" class="flex flex-col items-center justify-center gap-1 text-zinc-400 hover:text-zinc-200 transition-colors">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>
+                <span class="text-[11px] font-medium">Statystyki</span>
+            </button>
+        </div>
+    </nav>
+
+    <!-- Modal: Dodawanie / Edycja nawyku -->
+    <div id="habit-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4">
+        <div class="w-full max-w-lg bg-oled-card border-t sm:border border-oled-border rounded-t-3xl sm:rounded-3xl p-5 space-y-5 animate-fade-up pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+            <div class="flex items-center justify-between">
+                <h2 id="modal-title" class="text-base font-bold text-white">Nowy nawyk</h2>
+                <button onclick="closeHabitModal()" class="p-2 rounded-full bg-zinc-800 text-zinc-400 hover:text-white">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <form id="habit-form" onsubmit="saveHabit(event)" class="space-y-4">
+                <input type="hidden" id="habit-id">
+
+                <div>
+                    <label for="habit-name" class="block text-xs font-medium text-zinc-400 mb-1.5">Nazwa nawyku</label>
+                    <input type="text" id="habit-name" required placeholder="np. Trening siłowy" class="w-full bg-oled-bg border border-oled-border focus:border-emerald-500 rounded-xl px-4 py-3 text-sm text-white placeholder-zinc-600 outline-none transition-colors">
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <label class="text-xs font-medium text-zinc-400">Dni powtarzania</label>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="selectPresetDays([1,2,3,4,5,6,0])" class="text-[11px] text-emerald-400 font-medium">Codziennie</button>
+                            <span class="text-zinc-700">·</span>
+                            <button type="button" onclick="selectPresetDays([1,3,5])" class="text-[11px] text-zinc-400 hover:text-white font-medium">Pn/Śr/Pt</button>
+                        </div>
+                    </div>
+                    <!-- Kółeczka dni tygodnia -->
+                    <div id="days-selector" class="grid grid-cols-7 gap-2 justify-items-center"></div>
+                </div>
+
+                <div class="flex items-center gap-2.5 pt-2">
+                    <button type="button" id="delete-habit-btn" onclick="requestDeleteHabit()" class="hidden px-4 py-3 rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/20 text-sm font-semibold active:scale-95 transition-transform">
+                        Usuń
+                    </button>
+                    <button type="submit" class="flex-1 py-3 rounded-xl bg-emerald-500 text-zinc-950 text-sm font-bold shadow-lg shadow-emerald-500/20 active:scale-95 transition-transform">
+                        Zapisz nawyk
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal potwierdzenia usunięcia -->
+    <div id="confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="w-full max-w-xs bg-oled-card border border-oled-border rounded-2xl p-5 space-y-4 animate-fade-up text-center">
+            <h3 class="text-base font-bold text-white">Usunąć nawyk?</h3>
+            <p class="text-xs text-zinc-400">Nawyk zniknie z planu. Tej operacji nie można cofnąć.</p>
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button onclick="closeConfirmModal()" class="py-2.5 rounded-xl bg-zinc-800 text-zinc-200 text-xs font-semibold">Anuluj</button>
+                <button onclick="confirmDeleteHabit()" class="py-2.5 rounded-xl bg-rose-500 text-white text-xs font-semibold">Usuń</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-[70] hidden px-4 py-2.5 rounded-xl bg-zinc-800 border border-zinc-700 text-white text-xs font-medium shadow-xl"></div>
+
+    <script>
+        const STORAGE_KEY_HABITS = 'habit_planner_habits_v2';
+        const STORAGE_KEY_LOGS = 'habit_planner_logs_v2';
+
+        const DAYS_ORDER = [
+            { id: 1, short: 'Pon', full: 'Poniedziałek' },
+            { id: 2, short: 'Wt',  full: 'Wtorek' },
+            { id: 3, short: 'Śr',  full: 'Środa' },
+            { id: 4, short: 'Czw', full: 'Czwartek' },
+            { id: 5, short: 'Pt',  full: 'Piątek' },
+            { id: 6, short: 'Sob', full: 'Sobota' },
+            { id: 0, short: 'Nd',  full: 'Niedziela' }
+        ];
+
+        const MONTHS_NOMINATIVE = [
+            'Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec',
+            'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'
+        ];
+
+        const MONTHS_GENITIVE = [
+            'stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca',
+            'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'
+        ];
+
+        const DEFAULT_HABITS = [
+            { id: 'h1',  name: '2300 kcal [160g białka]', days: [1,2,3,4,5,6,0] },
+            { id: 'h2',  name: '8 szklanek wody',         days: [1,2,3,4,5,6,0] },
+            { id: 'h3',  name: 'Trening siłowy',          days: [1,3,5] },
+            { id: 'h4',  name: '10 stron książki',        days: [1,2,3,4,5,6,0] },
+            { id: 'h5',  name: 'Skincare',                days: [1,2,3,4,5,6,0] },
+            { id: 'h6',  name: 'Waga na czczo',           days: [1,2,3,4,5,6,0] },
+            { id: 'h7',  name: 'Duolingo',                days: [1,2,3,4,5,6,0] },
+            { id: 'h8',  name: '7–9 h snu',               days: [1,2,3,4,5,6,0] },
+            { id: 'h9',  name: '8000–10000 kroków',       days: [1,2,3,4,5,6,0] },
+            { id: 'h10', name: 'Suplementy',              days: [1,2,3,4,5,6,0] }
+        ];
+
+        let habits = [];
+        let logs = {};
+        let currentTab = 'plan';
+        let selectedDate = getToday();
+        let weekOffset = 0; // 0 = bieżący tydzień, -1 = poprzedni, +1 = następny
+        let modalSelectedDays = new Set([1,2,3,4,5,6,0]);
+        let habitIdToDelete = null;
+
+        function getToday() {
+            const d = new Date();
+            d.setHours(0, 0, 0, 0);
+            return d;
+        }
+
+        function toDateKey(date) {
+            const y = date.getFullYear();
+            const m = String(date.getMonth() + 1).padStart(2, '0');
+            const d = String(date.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function loadData() {
+            try {
+                const savedHabits = localStorage.getItem(STORAGE_KEY_HABITS);
+                habits = savedHabits ? JSON.parse(savedHabits) : [...DEFAULT_HABITS];
+                if (!savedHabits) saveHabits();
+
+                const savedLogs = localStorage.getItem(STORAGE_KEY_LOGS);
+                logs = savedLogs ? JSON.parse(savedLogs) : {};
+            } catch (e) {
+                habits = [...DEFAULT_HABITS];
+                logs = {};
+            }
+        }
+
+        function saveHabits() {
+            try { localStorage.setItem(STORAGE_KEY_HABITS, JSON.stringify(habits)); } catch (e) {}
+        }
+
+        function saveLogs() {
+            try { localStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(logs)); } catch (e) {}
+        }
+
+        function getDayInfo(date) {
+            const d = DAYS_ORDER.find(x => x.id === date.getDay());
+            return d || { short: '', full: '' };
+        }
+
+        function getHabitsForDate(date) {
+            const dow = date.getDay();
+            return habits.filter(h => Array.isArray(h.days) && h.days.includes(dow));
+        }
+
+        function getWeekDates(offset = 0) {
+            const today = getToday();
+            const dow = today.getDay();
+            const diffToMonday = dow === 0 ? -6 : 1 - dow;
+            const monday = new Date(today);
+            monday.setDate(today.getDate() + diffToMonday + offset * 7);
+            const result = [];
+            for (let i = 0; i < 7; i++) {
+                const d = new Date(monday);
+                d.setDate(monday.getDate() + i);
+                result.push(d);
+            }
+            return result;
+        }
+
+        // --- NAWIGACJA ---
+        function switchTab(tab) {
+            currentTab = tab;
+            ['plan', 'habits', 'stats'].forEach(v => {
+                document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab);
+                const btn = document.getElementById(`tab-${v}`);
+                btn.classList.toggle('text-emerald-400', v === tab);
+                btn.classList.toggle('text-zinc-400', v !== tab);
+            });
+
+            document.getElementById('plan-header-actions').classList.toggle('hidden', tab !== 'plan');
+            document.getElementById('habits-header-actions').classList.toggle('hidden', tab !== 'habits');
+
+            if (tab === 'plan') {
+                document.getElementById('header-title').textContent = 'Plan';
+                renderPlanView();
+            } else if (tab === 'habits') {
+                document.getElementById('header-title').textContent = 'Nawyki';
+                document.getElementById('header-subtitle').textContent = `Aktywne: ${habits.length}`;
+                renderHabitsList();
+            } else {
+                document.getElementById('header-title').textContent = 'Statystyki';
+                document.getElementById('header-subtitle').textContent = 'Ostatnie 14 dni';
+                renderStats();
+            }
+        }
+
+        function shiftWeek(delta) {
+            weekOffset += delta;
+            const weekDates = getWeekDates(weekOffset);
+            // Wybierz ten sam dzień tygodnia w nowym tygodniu
+            const targetDow = selectedDate.getDay();
+            const match = weekDates.find(d => d.getDay() === targetDow) || weekDates[0];
+            selectedDate = match;
+            renderPlanView(true);
+        }
+
+        function goToToday() {
+            weekOffset = 0;
+            selectedDate = getToday();
+            renderPlanView(true);
+        }
+
+        function selectDate(dateKey) {
+            const [y, m, d] = dateKey.split('-').map(Number);
+            selectedDate = new Date(y, m - 1, d);
+            renderPlanView(true);
+        }
+
+        // --- RENDEROWANIE WIDOKU PLAN (Kółeczka + lista) ---
+        function renderPlanView(scrollActive = false) {
+            const weekDates = getWeekDates(weekOffset);
+            const todayKey = toDateKey(getToday());
+            const selectedKey = toDateKey(selectedDate);
+
+            // Aktualizacja podtytułu z miesiącem i rokiem
+            document.getElementById('header-subtitle').textContent =
+                `${MONTHS_NOMINATIVE[selectedDate.getMonth()]} ${selectedDate.getFullYear()}`;
+
+            // Renderowanie paska kółeczek
+            const strip = document.getElementById('day-strip');
+            strip.innerHTML = weekDates.map(date => {
+                const key = toDateKey(date);
+                const isSelected = key === selectedKey;
+                const isToday = key === todayKey;
+                const dayHabits = getHabitsForDate(date);
+                const dayLogs = logs[key] || {};
+                const doneCount = dayHabits.filter(h => dayLogs[h.id]).length;
+                const total = dayHabits.length;
+
+                let dotColor = 'bg-zinc-700/60';
+                if (total > 0 && doneCount === total) dotColor = 'bg-emerald-500';
+                else if (doneCount > 0) dotColor = 'bg-amber-400';
+
+                const info = getDayInfo(date);
+
+                return `
+                    <button
+                        id="pill-${key}"
+                        onclick="selectDate('${key}')"
+                        class="day-pill shrink-0 flex flex-col items-center gap-1.5 min-w-[52px] flex-1 py-1 focus:outline-none active:scale-95 transition-transform"
+                    >
+                        <span class="text-[11px] font-semibold tracking-wide ${
+                            isSelected ? 'text-emerald-400' : (isToday ? 'text-white' : 'text-zinc-400')
+                        }">${info.short}</span>
+
+                        <div class="w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold transition-all ${
+                            isSelected
+                                ? 'bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/30 ring-2 ring-emerald-400/50'
+                                : (isToday
+                                    ? 'bg-oled-card text-white border-2 border-emerald-500/60'
+                                    : 'bg-oled-card text-zinc-200 border border-oled-border')
+                        }">
+                            ${date.getDate()}
+                        </div>
+
+                        <span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>
+                    </button>
+                `;
+            }).join('');
+
+            if (scrollActive) {
+                requestAnimationFrame(() => {
+                    const activeEl = document.getElementById(`pill-${selectedKey}`);
+                    if (activeEl) {
+                        activeEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                    }
+                });
+            }
+
+            // Renderowanie panelu wybranego dnia
+            const panel = document.getElementById('selected-day-panel');
+            const dayHabits = getHabitsForDate(selectedDate);
+            const dayLogs = logs[selectedKey] || {};
+            const doneCount = dayHabits.filter(h => dayLogs[h.id]).length;
+            const total = dayHabits.length;
+            const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+
+            const isTodaySelected = selectedKey === todayKey;
+            const dayInfo = getDayInfo(selectedDate);
+            const titleText = `${dayInfo.full}, ${selectedDate.getDate()} ${MONTHS_GENITIVE[selectedDate.getMonth()]}`;
+
+            let barColor = 'bg-zinc-700';
+            let badgeClass = 'bg-zinc-800 text-zinc-400 border border-zinc-700';
+            if (total > 0 && percent === 100) {
+                barColor = 'bg-emerald-500';
+                badgeClass = 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+            } else if (percent >= 50) {
+                barColor = 'bg-amber-400';
+                badgeClass = 'bg-amber-500/15 text-amber-400 border border-amber-500/30';
+            } else if (percent > 0) {
+                barColor = 'bg-rose-500';
+                badgeClass = 'bg-rose-500/15 text-rose-400 border border-rose-500/30';
+            }
+
+            const habitsHtml = dayHabits.length > 0
+                ? dayHabits.map(h => {
+                    const done = !!dayLogs[h.id];
+                    return `
+                        <button
+                            onclick="toggleHabit('${selectedKey}', '${h.id}')"
+                            class="habit-check-btn w-full flex items-center gap-3.5 p-3.5 rounded-2xl border text-left transition-all ${
+                                done
+                                    ? 'is-done bg-emerald-500/10 border-emerald-500/30'
+                                    : 'bg-oled-card border-oled-border hover:border-zinc-700'
+                            }"
+                        >
+                            <div class="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                                done
+                                    ? 'bg-emerald-500 text-zinc-950'
+                                    : 'bg-oled-bg border-2 border-zinc-700 text-transparent'
+                            }">
+                                <svg class="check-svg w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
+                                </svg>
+                            </div>
+                            <span class="text-[15px] font-medium leading-snug flex-1 ${
+                                done ? 'text-zinc-400 line-through decoration-emerald-500/70' : 'text-zinc-100'
+                            }">${escapeHtml(h.name)}</span>
+                        </button>
+                    `;
+                }).join('')
+                : `<div class="bg-oled-card border border-oled-border rounded-2xl p-8 text-center text-sm text-zinc-400">Brak zaplanowanych nawyków na ten dzień.</div>`;
+
+            panel.innerHTML = `
+                <div class="bg-oled-card border border-oled-border rounded-2xl p-4 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <h2 class="text-base font-bold text-white truncate">${titleText}</h2>
+                            ${isTodaySelected ? '<span class="px-2 py-0.5 rounded-md bg-emerald-500 text-zinc-950 text-[10px] font-bold uppercase tracking-wide shrink-0">Dziś</span>' : ''}
+                        </div>
+                        <span class="px-2.5 py-0.5 rounded-lg text-xs font-semibold shrink-0 ${badgeClass}">
+                            ${doneCount}/${total} · ${percent}%
+                        </span>
+                    </div>
+                    <div class="w-full h-2 bg-oled-bg rounded-full overflow-hidden">
+                        <div class="h-full rounded-full transition-all duration-300 ${barColor}" style="width: ${percent}%"></div>
+                    </div>
+                </div>
+
+                <div class="space-y-2.5">
+                    ${habitsHtml}
+                </div>
+            `;
+        }
+
+        function toggleHabit(dateKey, habitId) {
+            if (!logs[dateKey]) logs[dateKey] = {};
+            if (logs[dateKey][habitId]) {
+                delete logs[dateKey][habitId];
+            } else {
+                logs[dateKey][habitId] = true;
+            }
+            saveLogs();
+            renderPlanView(false);
+        }
+
+        // --- ZAKŁADKA NAWYKI ---
+        function formatDaysSummary(days) {
+            if (!days || days.length === 0) return 'Nigdy';
+            if (days.length === 7) return 'Codziennie';
+            return DAYS_ORDER.filter(d => days.includes(d.id)).map(d => d.short).join(', ');
+        }
+
+        function renderHabitsList() {
+            const container = document.getElementById('habits-list');
+            if (habits.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-oled-card border border-oled-border rounded-2xl p-8 text-center">
+                        <p class="text-sm text-zinc-400">Brak nawyków na liście.</p>
+                        <button onclick="openHabitModal()" class="mt-3 px-4 py-2 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">Dodaj pierwszy nawyk</button>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = habits.map(h => `
+                <button onclick="openHabitModal('${h.id}')" class="w-full bg-oled-card hover:bg-zinc-900 border border-oled-border rounded-2xl p-4 flex items-center justify-between gap-3 text-left transition-colors active:scale-[0.99]">
+                    <div class="min-w-0">
+                        <div class="text-sm font-semibold text-white truncate">${escapeHtml(h.name)}</div>
+                        <div class="text-xs text-zinc-400 mt-1 flex items-center gap-1.5">
+                            <svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99"/></svg>
+                            <span>${formatDaysSummary(h.days)}</span>
+                        </div>
+                    </div>
+                    <svg class="w-5 h-5 text-zinc-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+                </button>
+            `).join('');
+        }
+
+        function renderDaysSelector() {
+            const container = document.getElementById('days-selector');
+            container.innerHTML = DAYS_ORDER.map(d => {
+                const active = modalSelectedDays.has(d.id);
+                return `
+                    <button type="button" onclick="toggleModalDay(${d.id})" class="w-10 h-10 rounded-full text-[11px] font-bold border transition-all active:scale-95 ${
+                        active
+                            ? 'bg-emerald-500 text-zinc-950 border-emerald-400 shadow-sm shadow-emerald-500/20'
+                            : 'bg-oled-bg text-zinc-400 border-oled-border hover:border-zinc-600'
+                    }">${d.short}</button>
+                `;
+            }).join('');
+        }
+
+        function toggleModalDay(dayId) {
+            if (modalSelectedDays.has(dayId)) {
+                if (modalSelectedDays.size > 1) modalSelectedDays.delete(dayId);
+                else { showToast('Wybierz przynajmniej jeden dzień'); return; }
+            } else {
+                modalSelectedDays.add(dayId);
+            }
+            renderDaysSelector();
+        }
+
+        function selectPresetDays(arr) {
+            modalSelectedDays = new Set(arr);
+            renderDaysSelector();
+        }
+
+        function openHabitModal(habitId = null) {
+            const modal = document.getElementById('habit-modal');
+            const title = document.getElementById('modal-title');
+            const idInput = document.getElementById('habit-id');
+            const nameInput = document.getElementById('habit-name');
+            const deleteBtn = document.getElementById('delete-habit-btn');
+
+            if (habitId) {
+                const h = habits.find(item => item.id === habitId);
+                if (!h) return;
+                title.textContent = 'Edytuj nawyk';
+                idInput.value = h.id;
+                nameInput.value = h.name;
+                modalSelectedDays = new Set(h.days);
+                deleteBtn.classList.remove('hidden');
+            } else {
+                title.textContent = 'Nowy nawyk';
+                idInput.value = '';
+                nameInput.value = '';
+                modalSelectedDays = new Set([1,2,3,4,5,6,0]);
+                deleteBtn.classList.add('hidden');
+            }
+
+            renderDaysSelector();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeHabitModal() {
+            const modal = document.getElementById('habit-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveHabit(e) {
+            e.preventDefault();
+            const id = document.getElementById('habit-id').value;
+            const name = document.getElementById('habit-name').value.trim();
+            if (!name) return;
+
+            const days = Array.from(modalSelectedDays);
+            if (id) {
+                const idx = habits.findIndex(h => h.id === id);
+                if (idx !== -1) habits[idx] = { ...habits[idx], name, days };
+                showToast('Zaktualizowano nawyk');
+            } else {
+                habits.push({ id: 'h_' + Date.now(), name, days });
+                showToast('Dodano nowy nawyk');
+            }
+
+            saveHabits();
+            closeHabitModal();
+            document.getElementById('header-subtitle').textContent = `Aktywne: ${habits.length}`;
+            renderHabitsList();
+        }
+
+        function requestDeleteHabit() {
+            habitIdToDelete = document.getElementById('habit-id').value;
+            if (!habitIdToDelete) return;
+            const cm = document.getElementById('confirm-modal');
+            cm.classList.remove('hidden');
+            cm.classList.add('flex');
+        }
+
+        function closeConfirmModal() {
+            habitIdToDelete = null;
+            const cm = document.getElementById('confirm-modal');
+            cm.classList.add('hidden');
+            cm.classList.remove('flex');
+        }
+
+        function confirmDeleteHabit() {
+            if (!habitIdToDelete) return;
+            habits = habits.filter(h => h.id !== habitIdToDelete);
+            saveHabits();
+            closeConfirmModal();
+            closeHabitModal();
+            document.getElementById('header-subtitle').textContent = `Aktywne: ${habits.length}`;
+            renderHabitsList();
+            showToast('Usunięto nawyk');
+        }
+
+        // --- STATYSTYKI (Wykres SVG bez zewnętrznych bibliotek) ---
+        function renderStats() {
+            const today = getToday();
+            const data = [];
+            let totalDone = 0;
+            let totalPlanned = 0;
+            let currentStreak = 0;
+            let bestStreak = 0;
+
+            const habitStats = {};
+            habits.forEach(h => { habitStats[h.id] = { name: h.name, done: 0, total: 0 }; });
+
+            for (let i = 13; i >= 0; i--) {
+                const d = new Date(today);
+                d.setDate(today.getDate() - i);
+                const key = toDateKey(d);
+                const planned = getHabitsForDate(d);
+                const dayLogs = logs[key] || {};
+                const done = planned.filter(h => dayLogs[h.id]).length;
+                const percent = planned.length > 0 ? Math.round((done / planned.length) * 100) : 0;
+
+                totalDone += done;
+                totalPlanned += planned.length;
+
+                if (planned.length > 0 && done === planned.length) {
+                    currentStreak++;
+                    if (currentStreak > bestStreak) bestStreak = currentStreak;
+                } else if (i > 0) {
+                    currentStreak = 0;
+                }
+
+                planned.forEach(h => {
+                    if (habitStats[h.id]) {
+                        habitStats[h.id].total++;
+                        if (dayLogs[h.id]) habitStats[h.id].done++;
+                    }
+                });
+
+                data.push({ label: `${d.getDate()}`, percent });
+            }
+
+            const avgRate = totalPlanned > 0 ? Math.round((totalDone / totalPlanned) * 100) : 0;
+            document.getElementById('stat-avg-rate').textContent = `${avgRate}%`;
+            document.getElementById('stat-best-streak').textContent = `${bestStreak} ${bestStreak === 1 ? 'dzień' : 'dni'}`;
+            document.getElementById('stat-done-count').textContent = totalDone;
+            document.getElementById('stat-missed-count').textContent = Math.max(0, totalPlanned - totalDone);
+
+            renderSvgChart(data);
+
+            const breakdownEl = document.getElementById('stats-habits-breakdown');
+            const items = Object.values(habitStats);
+            breakdownEl.innerHTML = items.length > 0
+                ? items.map(item => {
+                    const pct = item.total > 0 ? Math.round((item.done / item.total) * 100) : 0;
+                    const color = pct === 100 ? 'bg-emerald-500' : pct >= 50 ? 'bg-amber-400' : 'bg-rose-500';
+                    return `
+                        <div class="space-y-1.5">
+                            <div class="flex justify-between text-xs">
+                                <span class="text-zinc-200 font-medium truncate pr-2">${escapeHtml(item.name)}</span>
+                                <span class="text-zinc-400 shrink-0">${item.done}/${item.total} (${pct}%)</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-oled-bg rounded-full overflow-hidden">
+                                <div class="h-full rounded-full ${color}" style="width: ${pct}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('')
+                : '<p class="text-xs text-zinc-500">Brak danych do wyświetlenia.</p>';
+        }
+
+        function renderSvgChart(data) {
+            const container = document.getElementById('stats-chart-container');
+            const w = Math.max(container.clientWidth || 320, 260);
+            const h = container.clientHeight || 190;
+            const pad = { top: 14, right: 10, bottom: 24, left: 32 };
+            const iw = w - pad.left - pad.right;
+            const ih = h - pad.top - pad.bottom;
+
+            const stepX = data.length > 1 ? iw / (data.length - 1) : iw;
+            const pts = data.map((d, i) => ({
+                x: pad.left + i * stepX,
+                y: pad.top + ih - (d.percent / 100) * ih,
+                label: d.label
+            }));
+
+            const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+            const areaPath = `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${pad.top + ih} L${pts[0].x.toFixed(1)},${pad.top + ih} Z`;
+
+            const gridLines = [0, 50, 100].map(v => {
+                const gy = pad.top + ih - (v / 100) * ih;
+                return `
+                    <line x1="${pad.left}" x2="${w - pad.right}" y1="${gy}" y2="${gy}" stroke="#232936" stroke-dasharray="${v === 0 ? '' : '3,3'}" />
+                    <text x="${pad.left - 6}" y="${gy + 3.5}" text-anchor="end" fill="#71717a" font-size="10">${v}%</text>
+                `;
+            }).join('');
+
+            const xLabels = pts.map((p, i) =>
+                (i % 2 === 0 || i === pts.length - 1)
+                    ? `<text x="${p.x}" y="${h - 4}" text-anchor="middle" fill="#71717a" font-size="10">${p.label}</text>`
+                    : ''
+            ).join('');
+
+            container.innerHTML = `
+                <svg viewBox="0 0 ${w} ${h}" class="w-full h-full">
+                    <defs>
+                        <linearGradient id="oledGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#22c55e" stop-opacity="0.35"/>
+                            <stop offset="100%" stop-color="#22c55e" stop-opacity="0"/>
+                        </linearGradient>
+                    </defs>
+                    ${gridLines}
+                    <path d="${areaPath}" fill="url(#oledGrad)" />
+                    <path d="${linePath}" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+                    ${xLabels}
+                </svg>
+            `;
+        }
+
+        // --- EKSPORT / IMPORT ---
+        function exportData() {
+            const payload = { version: 2, exportedAt: new Date().toISOString(), habits, logs };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `nawyki-kopia-${toDateKey(getToday())}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Pobrano kopię zapasową JSON');
+        }
+
+        function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if (Array.isArray(data.habits) && typeof data.logs === 'object') {
+                        habits = data.habits;
+                        logs = data.logs;
+                        saveHabits();
+                        saveLogs();
+                        renderHabitsList();
+                        document.getElementById('header-subtitle').textContent = `Aktywne: ${habits.length}`;
+                        showToast('Wczytano kopię zapasową!');
+                    } else {
+                        showToast('Nieprawidłowy plik JSON');
+                    }
+                } catch (err) {
+                    showToast('Błąd odczytu pliku');
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, m => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[m]);
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('hidden'), 2200);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadData();
+            selectedDate = getToday();
+            weekOffset = 0;
+            renderPlanView(true);
+        });
+
+        window.addEventListener('resize', () => {
+            if (currentTab === 'stats') renderStats();
+        });
+    </script>
+</body>
+</html>
